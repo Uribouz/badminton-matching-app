@@ -4,14 +4,21 @@ import { SettingComponent } from './setting.component';
 import { SettingService } from '../setting.service';
 import { PlayerService } from '../../players/player.service';
 import { MatchService } from '../../matches/match.service';
+import { EventService } from '../../events/event.service';
+import { BillService } from '../../bill/bill.service';
 
 describe('SettingComponent', () => {
   let component: SettingComponent;
   let fixture: ComponentFixture<SettingComponent>;
+  let billService: jasmine.SpyObj<BillService>;
 
   beforeEach(async () => {
+    billService = jasmine.createSpyObj('BillService', ['getMyQrUrl', 'uploadQr', 'removeQr', 'validateQr', 'whenIdle']);
+    billService.getMyQrUrl.and.resolveTo(null);
+    billService.whenIdle.and.resolveTo();
     await TestBed.configureTestingModule({
-      imports: [SettingComponent]
+      imports: [SettingComponent],
+      providers: [{ provide: BillService, useValue: billService }],
     })
     .compileComponents();
     
@@ -73,6 +80,57 @@ describe('SettingComponent', () => {
 
       expect(setting.spreadPct).toBe(10);
       expect(setting.mixedPct).toBe(0);
+    });
+  });
+
+  describe('reset popup', () => {
+    let clearEvent: jasmine.Spy;
+    let clearDevice: jasmine.Spy;
+    const dialog = () => fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
+
+    beforeEach(() => {
+      clearEvent = spyOn(TestBed.inject(EventService), 'clearEvent').and.resolveTo(true);
+      clearDevice = spyOn(component, 'clearAllData');
+      fixture.nativeElement.querySelector('.btnClearAllData').click();
+      fixture.detectChanges();
+    });
+
+    it('opens without resetting anything, and cancel changes nothing', () => {
+      expect(dialog().open).toBeTrue();
+      component.closeResetDialog();
+      expect(dialog().open).toBeFalse();
+      expect(clearDevice).not.toHaveBeenCalled();
+      expect(clearEvent).not.toHaveBeenCalled();
+    });
+
+    it('device only never touches the cloud', () => {
+      component.resetDeviceOnly();
+      expect(clearDevice).toHaveBeenCalledTimes(1);
+      expect(clearEvent).not.toHaveBeenCalled();
+      expect(dialog().open).toBeFalse();
+    });
+
+    it('device and cloud clears the cloud first, then the device', async () => {
+      await component.resetDeviceAndCloud();
+      expect(clearEvent).toHaveBeenCalledOnceWith(component.resetEventKey);
+      expect(clearEvent).toHaveBeenCalledBefore(clearDevice);
+      expect(dialog().open).toBeFalse();
+    });
+
+    it('keeps device data and stays open when the cloud fails', async () => {
+      clearEvent.and.rejectWith(new Error('offline'));
+      await component.resetDeviceAndCloud();
+      expect(clearDevice).not.toHaveBeenCalled();
+      expect(component.resetError).not.toBe('');
+      expect(component.resetting).toBeFalse();
+      expect(dialog().open).toBeTrue();
+    });
+
+    it('explains when the event remains', async () => {
+      clearEvent.and.resolveTo(false);
+      await component.resetDeviceAndCloud();
+      expect(clearDevice).toHaveBeenCalled();
+      expect(component.resetMessage).toContain('another admin');
     });
   });
 

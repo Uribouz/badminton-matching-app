@@ -1,9 +1,14 @@
-import { Component, input, computed, signal, effect, inject, ViewChild, ElementRef } from '@angular/core';
+import { Component, DoCheck, OnDestroy, input, computed, signal, effect, inject, ViewChild, ElementRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Player } from '../players/player';
 import { CommonModule } from '@angular/common';
 import { SettingService } from '../settings/setting.service';
+import { BillService, BillInput } from './bill.service';
+import { BillAmounts, PlayerGames, amountToPay, billTotal, courtTotal, shuttleTotal, totalGames } from './bill-calc';
+import { Constants } from '../shared/constants';
 import html2canvas from 'html2canvas';
+
+const SYNC_DELAY_MS = 800;
 
 @Component({
   selector: 'app-bill',
@@ -12,17 +17,39 @@ import html2canvas from 'html2canvas';
   templateUrl: './bill.component.html',
   styleUrl: './bill.component.css',
 })
-export class BillComponent {
+export class BillComponent implements DoCheck, OnDestroy {
   @ViewChild('captureRef') captureRef!: ElementRef;
   players = input<Player[]>([]);
   private readonly settingService = inject(SettingService);
+  private readonly billService = inject(BillService);
   private readonly cachedSettings = this.settingService.loadBillSettings();
   totalCourts = signal<number>(this.cachedSettings.totalCourts);
   courtPrice = signal<number>(this.cachedSettings.courtPrice);
   totalShuttleUsed = signal<number>(this.cachedSettings.totalShuttleUsed);
   shuttlePrice = signal<number>(this.cachedSettings.shuttlePrice);
 
+  // Online status of today's session. Null until it has been read from the cloud.
+  isConcluded = signal<boolean | null>(null);
+  statusError = signal('');
+  syncError = signal('');
+  savingStatus = signal(false);
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // The inputs hold strings once edited, so convert before calculating or saving.
+  private amounts = computed<BillAmounts>(() => ({
+    totalCourts: Number(this.totalCourts()),
+    courtPrice: Number(this.courtPrice()),
+    totalShuttleUsed: Number(this.totalShuttleUsed()),
+    shuttlePrice: Number(this.shuttlePrice()),
+  }));
+  private playerGames = computed<PlayerGames[]>(() =>
+    this.players().map(p => ({ name: p.name, games: p.actualTotalRoundsPlayed }))
+  );
+  private lastContent: string | null = null;
+
   constructor() {
+    this.loadStatus();
+
     // Persist whenever any value changes (covers both ngModel and the update* handlers).
     effect(() => {
       this.settingService.saveBillSettings({
@@ -34,19 +61,78 @@ export class BillComponent {
     });
   }
 
-  totalCourtPrice = computed(() => Math.round(this.courtPrice() * this.totalCourts() *100)/100);
-  totalShuttlePrice = computed(
-    () => Math.round(this.totalShuttleUsed() * this.shuttlePrice()*100)/100
-  );
-  totalPrice = computed(
-    () => Math.round((this.totalCourtPrice() + this.totalShuttlePrice())*100)/100
-  );
-  totalGamesPlayedFromAllPlayer = computed(() => {
-    return this.players().reduce(
-      (acc, cur) => acc + cur.actualTotalRoundsPlayed,
-      0
-    );
-  });
+  // Not an effect on purpose: the parent passes a new players array on every change detection,
+  // so an effect reading it would trigger another change detection, forever.
+  ngDoCheck() {
+    const content = JSON.stringify([this.amounts(), this.playerGames()]);
+    if (content === this.lastContent) return;
+    // The first check is only the page opening. Saving then would put a day back online
+    // right after it was cleared, or create one on a day nobody plays.
+    const opening = this.lastContent === null;
+    this.lastContent = content;
+    if (!opening) this.scheduleSync();
+  }
+
+  ngOnDestroy() {
+    if (this.syncTimer) this.syncNow();
+  }
+
+  get todayLabel(): string {
+    return Constants.todayLabel();
+  }
+
+  async loadStatus() {
+    this.statusError.set('');
+    try {
+      const bill = await this.billService.getBill(Constants.todayEventKey());
+      this.isConcluded.set(bill?.isConcluded ?? false);
+    } catch (e) {
+      console.error('Error loading bill status:', e);
+      this.statusError.set('Could not load the session status.');
+    }
+  }
+
+  private scheduleSync() {
+    this.cancelScheduledSync();
+    this.syncTimer = setTimeout(() => this.syncNow(), SYNC_DELAY_MS);
+  }
+
+  private cancelScheduledSync() {
+    if (this.syncTimer) clearTimeout(this.syncTimer);
+    this.syncTimer = null;
+  }
+
+  // Saves the current bill online. Resolves to whether it worked.
+  async syncNow(concluded?: boolean): Promise<boolean> {
+    this.cancelScheduledSync();
+    const amounts = this.amounts();
+    if (Object.values(amounts).some(value => !Number.isFinite(value) || value < 0)) {
+      this.syncError.set('Guests still see the previous bill: prices and quantities must be numbers of zero or more.');
+      return false;
+    }
+    const bill: BillInput = { ...amounts, playerGames: this.playerGames() };
+    try {
+      await this.billService.saveBill(Constants.todayEventKey(), bill, concluded);
+      this.syncError.set('');
+      return true;
+    } catch (e) {
+      console.error('Error saving bill:', e);
+      this.syncError.set('Could not save the bill online. Guests may see old amounts.');
+      return false;
+    }
+  }
+
+  async toggleConcluded() {
+    const next = !this.isConcluded();
+    this.savingStatus.set(true);
+    if (await this.syncNow(next)) this.isConcluded.set(next);
+    this.savingStatus.set(false);
+  }
+
+  totalCourtPrice = computed(() => courtTotal(this.amounts()));
+  totalShuttlePrice = computed(() => shuttleTotal(this.amounts()));
+  totalPrice = computed(() => billTotal(this.amounts()));
+  totalGamesPlayedFromAllPlayer = computed(() => totalGames(this.playerGames()));
   updateCourts(newValue: number) {
     this.totalCourts.set(newValue);
   }
@@ -63,10 +149,7 @@ export class BillComponent {
     return Array.from(this.players());
   }
   getWhatPlayerHaveToPay(player: Player) {
-    return (
-      (this.totalPrice() * player.actualTotalRoundsPlayed) /
-      this.totalGamesPlayedFromAllPlayer()
-    ).toFixed(2);
+    return amountToPay(this.totalPrice(), player.actualTotalRoundsPlayed, this.totalGamesPlayedFromAllPlayer());
   }
 
   buildPaymentText(): string {

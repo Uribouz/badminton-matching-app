@@ -155,12 +155,44 @@
     </div>
 </div>
 
+<div class="shuffleModeContainer">
+    <h3>Payment QR</h3>
+    <p class="mixNote">Shown to guests in the payment section of every session until you replace it.</p>
+    <p *ngIf="qrState === 'loading'" class="mixNote">Loading...</p>
+    <img *ngIf="qrUrl" [src]="qrUrl" alt="Your payment QR" class="qrPreview" />
+    <p *ngIf="qrState === 'ready' && !qrUrl" class="mixNote">No QR added yet.</p>
+    <p *ngIf="qrError" class="errorText" role="alert">{{ qrError }}</p>
+    <div class="qrActions">
+        <input #qrInput type="file" accept="image/png,image/jpeg,image/webp" hidden (change)="onQrSelected($event)" />
+        <button *ngIf="qrState === 'failed'" type="button" class="submit-button" (click)="loadQr()">Retry</button>
+        <button *ngIf="qrState === 'ready' || qrState === 'saving'" type="button" class="submit-button" [disabled]="qrState === 'saving'" (click)="qrInput.click()">
+            {{ qrState === 'saving' ? 'Saving...' : qrUrl ? 'Replace QR' : 'Upload QR' }}
+        </button>
+        <button *ngIf="qrUrl" type="button" class="dialogBtn" [disabled]="qrState === 'saving'" (click)="removeQr()">Remove</button>
+    </div>
+</div>
+
 <div class="danger-zone">
-    <button class="btn btnClearAllData" (click)="clearAllData()">
+    <p *ngIf="resetMessage" class="resetMessage" role="status">{{ resetMessage }}</p>
+    <button class="btn btnClearAllData" (click)="openResetDialog()">
         Reset All Data
     </button>
     <button class="btn btnLogout" (click)="logout()">
         Logout
     </button>
 </div>
+
+<dialog #resetDialog class="resetDialog" aria-labelledby="resetTitle" (cancel)="onResetDialogCancel($event)">
+    <h3 id="resetTitle">Reset all data?</h3>
+    <p>This resets all data on this device.</p>
+    <p>Do you also want to clear the data on the cloud for <b>{{ resetDateLabel }}</b>? Guests will no longer see that day, and player rank changes made today are lost.</p>
+    <p *ngIf="resetError" class="errorText" role="alert">{{ resetError }}</p>
+    <div class="dialogActions">
+        <button type="button" class="dialogBtn dialogBtnDanger" [disabled]="resetting" (click)="resetDeviceAndCloud()">
+            {{ resetting ? 'Clearing...' : 'Reset device and cloud' }}
+        </button>
+        <button type="button" class="dialogBtn" [disabled]="resetting" (click)="resetDeviceOnly()">Reset device only</button>
+        <button type="button" class="dialogBtn" autofocus [disabled]="resetting" (click)="closeResetDialog()">Cancel</button>
+    </div>
+</dialog>
 </div>

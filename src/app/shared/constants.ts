@@ -9,4 +9,8 @@ export class Constants {
     const dd = String(d.getDate()).padStart(2, '0');
     return `${Constants.eventIdPrefix}:${yyyy}-${mm}-${dd}`;
   }
+
+  static todayLabel(): string {
+    return Constants.todayEventKey().split(':')[1];
+  }
 }

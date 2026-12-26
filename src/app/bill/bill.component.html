@@ -86,6 +86,28 @@
   </div>
   </div>
 
+  <div class="session-status" [class.session-concluded]="isConcluded()">
+    <div class="session-status-text">
+      <b>Session {{ todayLabel }}</b>
+      <span *ngIf="isConcluded() === null && !statusError()">Loading status...</span>
+      <span *ngIf="isConcluded() === false">Not concluded. Guests are told not to pay yet.</span>
+      <span *ngIf="isConcluded()">Concluded. Guests are told they can pay.</span>
+      <span class="session-error" *ngIf="statusError()">
+        {{ statusError() }} <button type="button" class="btn-retry" (click)="loadStatus()">Retry</button>
+      </span>
+      <span class="session-error" *ngIf="syncError()">
+        {{ syncError() }} <button type="button" class="btn-retry" (click)="syncNow()">Retry</button>
+      </span>
+    </div>
+    <button
+      type="button"
+      class="btn-conclude"
+      *ngIf="isConcluded() !== null"
+      [disabled]="savingStatus()"
+      (click)="toggleConcluded()"
+    >{{ savingStatus() ? 'Saving...' : isConcluded() ? 'Reopen' : 'Mark as concluded' }}</button>
+  </div>
+
   <button class="btn-share-bill" (click)="shareScreenshot()">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>

@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
@@ -6,6 +6,9 @@ import { PlayerService } from '../../players/player.service';
 import { MatchService } from '../../matches/match.service';
 import { SettingService } from '../../settings/setting.service';
 import { AuthService } from '../../auth/auth.service';
+import { EventService } from '../../events/event.service';
+import { BillService } from '../../bill/bill.service';
+import { Constants } from '../../shared/constants';
 
 @Component({
   selector: 'app-setting',
@@ -14,7 +17,8 @@ import { AuthService } from '../../auth/auth.service';
   templateUrl: './setting.component.html',
   styleUrl: './setting.component.css'
 })
-export class SettingComponent {
+export class SettingComponent implements OnInit {
+  @ViewChild('resetDialog') resetDialog!: ElementRef<HTMLDialogElement>;
   public forceTeamates: {player1:string, player2: string}[] = [];
   public nemesisTeamates: {player1:string, player2: string}[] = [];
   forceTeamatePlayer1: string = "";
@@ -31,7 +35,17 @@ export class SettingComponent {
   get mixedPct() { return 100 - this.tieredPct - this.spreadPct; }
   playerNames: string[] = [];
 
-  constructor(private playerService: PlayerService, private matchService: MatchService, private settingService: SettingService, private authService: AuthService, private router: Router) {
+  qrUrl: string | null = null;
+  qrState: 'loading' | 'ready' | 'failed' | 'saving' = 'loading';
+  qrError = '';
+
+  // The day the reset popup was opened for, so passing midnight cannot change what is cleared.
+  resetEventKey = '';
+  resetting = false;
+  resetError = '';
+  resetMessage = '';
+
+  constructor(private playerService: PlayerService, private matchService: MatchService, private settingService: SettingService, private authService: AuthService, private router: Router, private eventService: EventService, private billService: BillService) {
       this.forceTeamates = this.settingService.loadForceTeamates();
       this.nemesisTeamates = this.settingService.loadNemesisTeamates();
       this.courtFormat = this.settingService.loadCourtFormat();
@@ -45,6 +59,55 @@ export class SettingComponent {
         this.saveWeights();
       }
       this.playerNames = Array.from(this.playerService.loadPlayerList().keys());
+  }
+
+  ngOnInit() {
+    this.loadQr();
+  }
+
+  async loadQr() {
+    this.qrState = 'loading';
+    this.qrError = '';
+    try {
+      this.qrUrl = await this.billService.getMyQrUrl();
+      this.qrState = 'ready';
+    } catch (e) {
+      console.error('Error loading QR:', e);
+      this.qrError = 'Could not load the QR image.';
+      this.qrState = 'failed';
+    }
+  }
+
+  async onQrSelected(event: Event) {
+    const fileInput = event.target as HTMLInputElement;
+    const file = fileInput.files?.[0];
+    fileInput.value = ''; // lets the same file be picked again after an error
+    if (!file) return;
+
+    this.qrError = this.billService.validateQr(file) ?? '';
+    if (this.qrError) return;
+
+    this.qrState = 'saving';
+    try {
+      this.qrUrl = await this.billService.uploadQr(file);
+    } catch (e) {
+      console.error('Error uploading QR:', e);
+      this.qrError = 'Could not save the QR image. Please try again.';
+    }
+    this.qrState = 'ready';
+  }
+
+  async removeQr() {
+    this.qrError = '';
+    this.qrState = 'saving';
+    try {
+      await this.billService.removeQr();
+      this.qrUrl = null;
+    } catch (e) {
+      console.error('Error removing QR:', e);
+      this.qrError = 'Could not remove the QR image. Please try again.';
+    }
+    this.qrState = 'ready';
   }
 
   setCourtFormat(format: 'single' | 'double') {
@@ -124,6 +187,52 @@ export class SettingComponent {
     this.settingService.deleteNemesisTeamate(nemesis)
     this.nemesisTeamates = this.settingService.loadNemesisTeamates();
   }
+  get resetDateLabel(): string {
+    return this.resetEventKey.split(':')[1] ?? '';
+  }
+
+  openResetDialog() {
+    this.resetEventKey = Constants.todayEventKey();
+    this.resetError = '';
+    this.resetMessage = '';
+    this.resetDialog.nativeElement.showModal();
+  }
+
+  closeResetDialog() {
+    this.resetDialog.nativeElement.close();
+  }
+
+  // Escape closes a dialog by default; keep it open while a reset is running.
+  onResetDialogCancel(event: Event) {
+    if (this.resetting) event.preventDefault();
+  }
+
+  resetDeviceOnly() {
+    this.clearAllData();
+    this.resetMessage = 'Data on this device was reset. Cloud data was kept.';
+    this.closeResetDialog();
+  }
+
+  // Cloud first: if it fails, the device still has everything and the admin can retry.
+  async resetDeviceAndCloud() {
+    this.resetting = true;
+    this.resetError = '';
+    try {
+      await this.billService.whenIdle(); // a late bill save would bring the day back
+      const eventGone = await this.eventService.clearEvent(this.resetEventKey);
+      this.clearAllData();
+      this.resetMessage = eventGone
+        ? `Data on this device and cloud data for ${this.resetDateLabel} were cleared.`
+        : 'Your data was cleared, but the event remains because another admin created it or has data in it.';
+      this.closeResetDialog();
+    } catch (e) {
+      console.error('Error clearing cloud data:', e);
+      this.resetError = 'Could not clear the cloud data. Nothing on this device was reset. Please try again.';
+    } finally {
+      this.resetting = false;
+    }
+  }
+
   clearAllData() {
     this.playerService.clearAllData();
     this.matchService.clearAllData();

@@ -3,12 +3,15 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { BillComponent } from './bill.component';
 import * as defaults from './constant';
 import { AuthService } from '../auth/auth.service';
+import { BillService } from './bill.service';
+import { Player } from '../players/player';
 
 const KEY = 'bill-settings';
 
 describe('BillComponent', () => {
   let component: BillComponent;
   let fixture: ComponentFixture<BillComponent>;
+  let billService: jasmine.SpyObj<BillService>;
 
   function create() {
     fixture = TestBed.createComponent(BillComponent);
@@ -22,9 +25,15 @@ describe('BillComponent', () => {
 
   beforeEach(async () => {
     localStorage.removeItem(KEY);
+    billService = jasmine.createSpyObj('BillService', ['saveBill', 'getBill']);
+    billService.saveBill.and.resolveTo();
+    billService.getBill.and.resolveTo(null);
     await TestBed.configureTestingModule({
       imports: [BillComponent],
-      providers: [{ provide: AuthService, useValue: {} }],
+      providers: [
+        { provide: AuthService, useValue: {} },
+        { provide: BillService, useValue: billService },
+      ],
     })
     .compileComponents();
   });
@@ -34,6 +43,89 @@ describe('BillComponent', () => {
   it('should create', () => {
     create();
     expect(component).toBeTruthy();
+  });
+
+  describe('online bill', () => {
+    function player(name: string, games: number): Player {
+      const p = new Player(name);
+      p.actualTotalRoundsPlayed = games;
+      return p;
+    }
+
+    beforeEach(() => jasmine.clock().install());
+    afterEach(() => jasmine.clock().uninstall());
+
+    it('does not save just because the page opened', () => {
+      create();
+      fixture.componentRef.setInput('players', []);
+      fixture.detectChanges();
+      jasmine.clock().tick(5000);
+      expect(billService.saveBill).not.toHaveBeenCalled();
+    });
+
+    it('saves once after a burst of edits, as numbers, without touching the status', () => {
+      create();
+      component.updateCourtPrice('30' as any);
+      fixture.detectChanges();
+      component.updateCourtPrice('300' as any);
+      fixture.detectChanges();
+      jasmine.clock().tick(5000);
+
+      expect(billService.saveBill).toHaveBeenCalledTimes(1);
+      const [, bill, concluded] = billService.saveBill.calls.mostRecent().args;
+      expect(bill.courtPrice).toBe(300);
+      expect(concluded).toBeUndefined();
+    });
+
+    it('saves when a game count changes, but not for an identical new array', () => {
+      create();
+      fixture.componentRef.setInput('players', [player('Ann', 1)]);
+      fixture.detectChanges();
+      jasmine.clock().tick(5000);
+      fixture.componentRef.setInput('players', [player('Ann', 1)]);
+      fixture.detectChanges();
+      jasmine.clock().tick(5000);
+
+      expect(billService.saveBill).toHaveBeenCalledTimes(1);
+      expect(billService.saveBill.calls.mostRecent().args[1].playerGames).toEqual([{ name: 'Ann', games: 1 }]);
+    });
+
+    it('sends a pending save when leaving the page', () => {
+      create();
+      component.updateCourts(3);
+      fixture.detectChanges();
+      fixture.destroy();
+      expect(billService.saveBill).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not save invalid numbers', () => {
+      create();
+      component.updateCourts('abc' as any);
+      fixture.detectChanges();
+      jasmine.clock().tick(5000);
+      expect(billService.saveBill).not.toHaveBeenCalled();
+      expect(component.syncError()).toContain('zero or more');
+    });
+
+    it('concludes and reopens', async () => {
+      create();
+      await component.loadStatus();
+      await component.toggleConcluded();
+      expect(billService.saveBill.calls.mostRecent().args[2]).toBeTrue();
+      expect(component.isConcluded()).toBeTrue();
+      await component.toggleConcluded();
+      expect(billService.saveBill.calls.mostRecent().args[2]).toBeFalse();
+      expect(component.isConcluded()).toBeFalse();
+    });
+
+    it('keeps the old status and shows an error when concluding fails', async () => {
+      create();
+      await component.loadStatus();
+      billService.saveBill.and.rejectWith(new Error('offline'));
+      await component.toggleConcluded();
+      expect(component.isConcluded()).toBeFalse();
+      expect(component.syncError()).not.toBe('');
+    });
   });
 
   describe('settings cache', () => {
