@@ -89,6 +89,17 @@ export class BillService {
     };
   }
 
+  // Null when the event is missing or has no recorded owner.
+  async getEventOwnerId(eventKey: string): Promise<string | null> {
+    const { data, error } = await this.authService.getClient()
+      .from('events')
+      .select('user_id')
+      .eq('event_key', eventKey)
+      .maybeSingle();
+    if (error) throw error;
+    return data?.user_id ?? null;
+  }
+
   // Null when that admin has not added a QR yet.
   async getQrUrl(userId: string): Promise<string | null> {
     const path = await this.getQrPath(userId);

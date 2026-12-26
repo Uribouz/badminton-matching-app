@@ -90,8 +90,8 @@
     <div class="session-status-text">
       <b>Session {{ todayLabel }}</b>
       <span *ngIf="isConcluded() === null && !statusError()">Loading status...</span>
-      <span *ngIf="isConcluded() === false">Not concluded. Guests are told not to pay yet.</span>
-      <span *ngIf="isConcluded()">Concluded. Guests are told they can pay.</span>
+      <span *ngIf="isConcluded() === false">Not concluded. Guests can't see the payment yet.</span>
+      <span *ngIf="isConcluded()">Concluded. Guests can see the payment and QR.</span>
       <span class="session-error" *ngIf="statusError()">
         {{ statusError() }} <button type="button" class="btn-retry" (click)="loadStatus()">Retry</button>
       </span>

@@ -34,6 +34,7 @@ export class GuestMatchViewComponent implements OnInit, OnDestroy {
   billError = false;
   qrUrl: string | null = null;
   qrError = false;
+  qrOwnerMismatch = false;
   private billRefreshing = false;
   private billTimer?: ReturnType<typeof setInterval>;
 
@@ -79,7 +80,7 @@ export class GuestMatchViewComponent implements OnInit, OnDestroy {
       this.bill = await this.billService.getBill(this.eventKey);
       this.billLoaded = true;
       this.billError = false;
-      if (this.bill) await this.refreshQr(this.bill.userId);
+      if (this.concludedBill) await this.refreshQr(this.concludedBill.userId);
     } catch (e) {
       console.error('Error loading bill:', e);
       this.billError = true;
@@ -88,14 +89,26 @@ export class GuestMatchViewComponent implements OnInit, OnDestroy {
     }
   }
 
+  // Only the event owner's QR is shown, so nobody else can attach theirs to this event.
   private async refreshQr(userId: string) {
     try {
+      this.qrOwnerMismatch = (await this.billService.getEventOwnerId(this.eventKey)) !== userId;
+      if (this.qrOwnerMismatch) {
+        this.qrUrl = null;
+        this.qrError = false;
+        return;
+      }
       this.qrUrl = await this.billService.getQrUrl(userId);
       this.qrError = false;
     } catch (e) {
       console.error('Error loading QR:', e);
       this.qrError = true;
     }
+  }
+
+  // Guests only see amounts and the QR once the admin concludes, so nobody pays too early.
+  get concludedBill(): OnlineBill | null {
+    return this.bill?.isConcluded ? this.bill : null;
   }
 
   courtTotal = courtTotal;

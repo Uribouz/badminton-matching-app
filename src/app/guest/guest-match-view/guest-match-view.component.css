@@ -177,15 +177,10 @@
 .pay-status {
   padding: var(--space-3) var(--space-4);
   margin-bottom: var(--space-3);
-  border-left: 4px solid var(--color-orange);
+  border-left: 4px solid var(--color-green);
   border-radius: var(--radius-sm);
-  background: #fff3dc;
-  font-size: var(--font-size-sm);
-}
-
-.pay-status-ok {
-  border-left-color: var(--color-green);
   background: var(--color-green-bg);
+  font-size: var(--font-size-sm);
 }
 
 .payment-error {
@@ -230,10 +225,6 @@
 .qr-status {
   margin-bottom: var(--space-2);
   font-weight: 700;
-  color: #8a5300;
-}
-
-.qr-status-ok {
   color: #2e6b2e;
 }
 

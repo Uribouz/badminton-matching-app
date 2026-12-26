@@ -6,16 +6,13 @@
     <h3 class="section-title">Payment</h3>
     <div *ngIf="!billLoaded && !billError" class="empty-msg">Loading payment...</div>
     <div *ngIf="billError" class="payment-error" role="alert">
-      {{ bill ? 'Could not refresh. The payment details below may be out of date.' : 'Could not load payment details.' }}
+      {{ concludedBill ? 'Could not refresh. The payment details below may be out of date.' : 'Could not load payment details.' }}
       <button type="button" class="btn-retry" (click)="refreshBill()">Retry</button>
     </div>
-    <div *ngIf="billLoaded && !bill && !billError" class="empty-msg">No payment details for this session.</div>
+    <div *ngIf="billLoaded && !concludedBill && !billError" class="empty-msg">Payment details will appear here once the session is concluded.</div>
 
-    <ng-container *ngIf="bill as b">
-      <div class="pay-status" [class.pay-status-ok]="b.isConcluded" role="status">
-        <ng-container *ngIf="b.isConcluded"><b>Session concluded.</b> You can pay now.</ng-container>
-        <ng-container *ngIf="!b.isConcluded"><b>Not concluded yet.</b> Please don't pay yet, amounts may change.</ng-container>
-      </div>
+    <ng-container *ngIf="concludedBill as b">
+      <div class="pay-status" role="status"><b>Session concluded.</b><ng-container *ngIf="!qrOwnerMismatch"> You can pay now.</ng-container></div>
 
       <table class="historyTable">
         <tr><td>Court ({{ b.courtPrice }} × {{ b.totalCourts }})</td><td class="amount">{{ courtTotal(b) | number: '1.2-2' }}</td></tr>
@@ -34,11 +31,10 @@
       <p class="updated">Last updated {{ b.updatedAt | date: 'd MMM, HH:mm' }}</p>
 
       <div class="qr-card">
-        <p class="qr-status" [class.qr-status-ok]="b.isConcluded">
-          {{ b.isConcluded ? 'Scan to pay' : "Don't pay yet: session not concluded" }}
-        </p>
+        <p *ngIf="qrOwnerMismatch" class="payment-error" role="alert">QR hidden: it does not belong to the owner of this event. Please check with the organizer before paying.</p>
+        <p *ngIf="!qrOwnerMismatch" class="qr-status">Scan to pay</p>
         <img *ngIf="qrUrl" [src]="qrUrl" alt="Payment QR code" class="qr-image" />
-        <p *ngIf="!qrUrl" class="empty-msg">{{ qrError ? 'Could not load the QR code.' : 'No QR code added yet.' }}</p>
+        <p *ngIf="!qrUrl && !qrOwnerMismatch" class="empty-msg">{{ qrError ? 'Could not load the QR code.' : 'No QR code added yet.' }}</p>
       </div>
     </ng-container>
   </div>
