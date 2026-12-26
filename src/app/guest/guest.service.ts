@@ -58,6 +58,7 @@ export class GuestService {
     return (data ?? []).map(this.mapMatch);
   }
 
+  // Throws on failure, so a refresh can keep what is already on screen.
   async getMatchHistory(eventKey: string): Promise<GuestMatch[]> {
     const supabase = this.authService.getClient();
     const { data, error } = await supabase
@@ -65,13 +66,11 @@ export class GuestService {
       .select('court_no, match_time, status, team_a_player_1, team_a_player_2, team_b_player_1, team_b_player_2, who_won')
       .eq('event_id', eventKey)
       .order('match_time', { ascending: true });
-    if (error) {
-      console.error('Error loading match history:', error);
-      return [];
-    }
+    if (error) throw error;
     return (data ?? []).map(this.mapMatch);
   }
 
+  // Throws on failure, so a refresh can keep what is already on screen.
   async getPlayers(eventKey: string): Promise<GuestPlayer[]> {
     const supabase = this.authService.getClient();
     const { data, error } = await supabase
@@ -79,10 +78,7 @@ export class GuestService {
       .select('player_name, total_rounds_played, actual_total_rounds_played, teammate_history, rounds_won')
       .eq('event_id', eventKey)
       .order('player_name', { ascending: true });
-    if (error) {
-      console.error('Error loading players:', error);
-      return [];
-    }
+    if (error) throw error;
     return (data ?? []).map(row => ({
       name: row.player_name,
       totalRoundsPlayed: row.total_rounds_played,

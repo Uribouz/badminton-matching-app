@@ -3,9 +3,30 @@ import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { GuestService, GuestMatch, GuestPlayer } from '../guest.service';
 import { BillService, OnlineBill } from '../../bill/bill.service';
+import { LiveUpdateService } from '../../events/live-update.service';
 import { amountToPay, billTotal, courtTotal, shuttleTotal, totalGames } from '../../bill/bill-calc';
 
-const BILL_REFRESH_MS = 30_000;
+// Covers changes that send no live update, and live updates that got lost.
+const REFRESH_MS = 30_000;
+
+// Runs one at a time. A call during a run makes it run once more, so the newest data is never missed.
+function oneAtATime(work: () => Promise<void>): () => Promise<void> {
+  let running = false;
+  let again = false;
+  return async () => {
+    again = true;
+    if (running) return;
+    running = true;
+    try {
+      while (again) {
+        again = false;
+        await work();
+      }
+    } finally {
+      running = false;
+    }
+  };
+}
 
 enum COURT_STATUS {
   AVAILABLE = 'available',
@@ -26,6 +47,7 @@ export class GuestMatchViewComponent implements OnInit, OnDestroy {
   loading = true;
   error = '';
 
+  private matchesLoaded = false;
   matchHistory: GuestMatch[] = [];
   players: GuestPlayer[] = [];
 
@@ -35,47 +57,66 @@ export class GuestMatchViewComponent implements OnInit, OnDestroy {
   qrUrl: string | null = null;
   qrError = false;
   qrOwnerMismatch = false;
-  private billRefreshing = false;
-  private billTimer?: ReturnType<typeof setInterval>;
+  private refreshTimer?: ReturnType<typeof setInterval>;
+  private stopListening?: () => void;
 
-  constructor(private route: ActivatedRoute, private guestService: GuestService, private billService: BillService) {}
+  constructor(
+    private route: ActivatedRoute,
+    private guestService: GuestService,
+    private billService: BillService,
+    private liveUpdateService: LiveUpdateService,
+  ) {}
 
-  async ngOnInit() {
+  ngOnInit() {
     const raw = this.route.snapshot.paramMap.get('eventKey') ?? '';
     this.eventKey = decodeURIComponent(raw);
     this.eventLabel = this.guestService.formatEventLabel(this.eventKey);
 
-    // Not awaited: a payment problem must not hold up or hide the match data.
-    this.refreshBill();
-    this.billTimer = setInterval(() => {
-      if (!document.hidden) this.refreshBill();
-    }, BILL_REFRESH_MS);
+    this.refreshAll();
+    this.refreshTimer = setInterval(() => {
+      if (!document.hidden) this.refreshAll();
+    }, REFRESH_MS);
+    this.stopListening = this.liveUpdateService.listen(this.eventKey, () => this.refreshAll());
+  }
 
+  ngOnDestroy() {
+    clearInterval(this.refreshTimer);
+    this.stopListening?.();
+  }
+
+  @HostListener('document:visibilitychange')
+  onVisibilityChange() {
+    if (!document.hidden) this.refreshAll();
+  }
+
+  // Separate on purpose: a payment problem must not hold up or hide the match data.
+  refreshAll() {
+    this.refreshMatches();
+    this.refreshBill();
+  }
+
+  readonly refreshMatches = oneAtATime(() => this.loadMatches());
+  readonly refreshBill = oneAtATime(() => this.loadBill());
+
+  // On failure the last loaded matches stay on screen.
+  private async loadMatches() {
     try {
       [this.matchHistory, this.players] = await Promise.all([
         this.guestService.getMatchHistory(this.eventKey),
         this.guestService.getPlayers(this.eventKey),
       ]);
-    } catch {
-      this.error = 'Failed to load match data.';
+      this.matchesLoaded = true;
+      this.error = '';
+    } catch (e) {
+      console.error('Error loading match data:', e);
+      if (!this.matchesLoaded) this.error = 'Failed to load match data.';
     } finally {
       this.loading = false;
     }
   }
 
-  ngOnDestroy() {
-    clearInterval(this.billTimer);
-  }
-
-  @HostListener('document:visibilitychange')
-  onVisibilityChange() {
-    if (!document.hidden) this.refreshBill();
-  }
-
   // On failure the last loaded bill stays on screen, next to an error message.
-  async refreshBill() {
-    if (this.billRefreshing) return;
-    this.billRefreshing = true;
+  private async loadBill() {
     try {
       this.bill = await this.billService.getBill(this.eventKey);
       this.billLoaded = true;
@@ -84,8 +125,6 @@ export class GuestMatchViewComponent implements OnInit, OnDestroy {
     } catch (e) {
       console.error('Error loading bill:', e);
       this.billError = true;
-    } finally {
-      this.billRefreshing = false;
     }
   }
 

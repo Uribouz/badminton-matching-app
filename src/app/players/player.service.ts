@@ -9,6 +9,8 @@ import { EventService } from '../events/event.service';
   providedIn: 'root',
 })
 export class PlayerService {
+  private pendingSyncs: Promise<unknown> = Promise.resolve();
+
   constructor(private authService: AuthService, private eventService: EventService) {}
 
   savePlayer(player: Player): Map<string, Player> {
@@ -23,7 +25,7 @@ export class PlayerService {
       'player-list',
       JSON.stringify(Array.from(playersMap.entries()))
     );
-    this.syncPlayersToSupabase(playersMap);
+    this.trackSync(this.syncPlayersToSupabase(playersMap));
   }
   savePreviousPlayer(newPlayer: Player): Map<string, Player> {
     let playersMap = this.loadPreviousPlayerList()
@@ -164,6 +166,16 @@ export class PlayerService {
   clearAllData() {
     localStorage.removeItem('player-list');
     localStorage.removeItem('players-status');
+  }
+
+  // Resolves once no player save is in flight, whether it worked or not.
+  whenIdle(): Promise<unknown> {
+    return this.pendingSyncs;
+  }
+
+  private trackSync(sync: Promise<void>) {
+    const settled = sync.catch(e => console.error('Error syncing to Supabase:', e));
+    this.pendingSyncs = Promise.all([this.pendingSyncs, settled]);
   }
 
   async syncPlayersToSupabase(playersMap: Map<string, Player>) {

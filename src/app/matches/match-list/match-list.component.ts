@@ -8,6 +8,7 @@ import { XorShift } from '../../shared/random/xorshift';
 import { Status } from '../../players/status';
 import { BillComponent } from '../../bill/bill.component';
 import { SettingService } from '../../settings/setting.service';
+import { LiveUpdateService } from '../../events/live-update.service';
 import { Constants } from '../../shared/constants';
 
 enum COURT_STATUS {
@@ -74,7 +75,7 @@ export class MatchListComponent {
   nemesisTeamate: {player1:string, player2: string}[] = [];
   courtFormat: CourtFormat = 'double';
 
-  constructor(private playerService: PlayerService, private matchService: MatchService, private settingService: SettingService) {
+  constructor(private playerService: PlayerService, private matchService: MatchService, private settingService: SettingService, private liveUpdateService: LiveUpdateService) {
     this.playersMap = this.playerService.loadPlayerList();
     this.log('playersMap: ', this.playersMap);
     this.matchHistory = this.matchService.loadMatchHistory();
@@ -139,8 +140,9 @@ export class MatchListComponent {
   confirmCourts() {
     this.log('CONFIRM_COURT start...');
     // this.log('confirmCourt:', this.matchList)
+    let anyStarted = false;
     this.matchList.forEach((court) => {
-      this.confirmCourt(court);
+      if (this.confirmCourt(court)) anyStarted = true;
     });
     this.confirmPlayersWait();
     this.status = this.playerService.revalidateStatus(
@@ -148,6 +150,7 @@ export class MatchListComponent {
       this.playersMap
     );
     this.matchService.saveMatchList(this.matchList);
+    if (anyStarted) this.notifyGuestsOnceSaved();
     this.log('CONFIRM_COURT end...');
   }
   freeCourt(currentCourt: Match) {
@@ -380,14 +383,15 @@ export class MatchListComponent {
   }
 
   // === Confirm Court Operations =============
-  private confirmCourt(court: Match) {
+  // Returns whether a match was started on this court.
+  private confirmCourt(court: Match): boolean {
     this.log('court.status:', court);
     if (court.status === COURT_STATUS.PLAYING) {
-      return;
+      return false;
     }
     if (this.courtPlayerNames(court).length < this.slotsPerCourt(court)) {
       this.log('error: court is not full');
-      return;
+      return false;
     }
     court.matchTime = new Date();
     court.status = COURT_STATUS.PLAYING;
@@ -399,6 +403,13 @@ export class MatchListComponent {
       confirmedPlayerNames
     );
     this.matchHistory = this.matchService.addMatchHistory(court);
+    return true;
+  }
+  // Guests load the data again when told, so telling them before it is saved would show old data.
+  private async notifyGuestsOnceSaved() {
+    const eventKey = Constants.todayEventKey();
+    await Promise.all([this.matchService.whenIdle(), this.playerService.whenIdle()]);
+    await this.liveUpdateService.notifyGuests(eventKey);
   }
   private confirmPlayersWait() {
     let playingPlayersName = this.matchList

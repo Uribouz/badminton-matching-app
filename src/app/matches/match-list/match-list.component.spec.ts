@@ -4,6 +4,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { MatchListComponent } from './match-list.component';
 import { Player, NewPlayer } from '../../players/player';
 import { Match, Teammate } from '../match';
+import { LiveUpdateService } from '../../events/live-update.service';
 import { XorShift } from '../../shared/random/xorshift';
 
 function makeRankedPlayer(name: string, rank: number): Player {
@@ -35,7 +36,8 @@ describe('MatchListComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [MatchListComponent],
-      providers: [provideHttpClient()]
+      // Stubbed so no test can message real guests.
+      providers: [provideHttpClient(), { provide: LiveUpdateService, useValue: { notifyGuests: async () => {} } }]
     })
     .compileComponents();
     fixture = TestBed.createComponent(MatchListComponent);
@@ -45,6 +47,49 @@ describe('MatchListComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  describe('telling guests about confirmed courts', () => {
+    let notify: jasmine.Spy;
+    let finishSave: () => void;
+    const settle = () => new Promise(resolve => setTimeout(resolve));
+
+    beforeEach(() => {
+      const c = component as any;
+      notify = spyOn(c.liveUpdateService, 'notifyGuests').and.resolveTo();
+      spyOn(c.playerService, 'savePlayerList');
+      spyOn(c.playerService, 'whenIdle').and.resolveTo();
+      spyOn(c.matchService, 'addMatchHistory').and.returnValue([]);
+      spyOn(c.matchService, 'saveMatchList');
+      spyOn(c.matchService, 'whenIdle').and.returnValue(new Promise<void>(resolve => (finishSave = resolve)));
+      const court = (no: number, names: string[]) => {
+        const match = new Match();
+        match.courtNo = no;
+        match.status = 'available';
+        match.format = 'double';
+        match.teamA = { player1: new Player(names[0]), player2: new Player(names[1]) };
+        match.teamB = { player1: new Player(names[2]), player2: new Player(names[3]) };
+        return match;
+      };
+      component.matchList = [court(1, ['a', 'b', 'c', 'd']), court(2, ['e', 'f', 'g', 'h'])];
+    });
+
+    it('notifies once, only after the saves finish', async () => {
+      component.confirmCourts();
+      await settle();
+      expect(notify).not.toHaveBeenCalled();
+      finishSave();
+      await settle();
+      expect(notify).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not notify when no court was started', async () => {
+      component.matchList.forEach(match => (match.status = 'playing'));
+      finishSave();
+      component.confirmCourts();
+      await settle();
+      expect(notify).not.toHaveBeenCalled();
+    });
   });
 
   xit('should test calculateTeamates with expect teamate', () => {

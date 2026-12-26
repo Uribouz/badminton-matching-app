@@ -1,12 +1,16 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { GuestMatchViewComponent } from './guest-match-view.component';
+import { LiveUpdateService } from '../../events/live-update.service';
 import { GuestService } from '../guest.service';
 import { BillService, OnlineBill } from '../../bill/bill.service';
 
-describe('GuestMatchViewComponent payment', () => {
+describe('GuestMatchViewComponent', () => {
   let fixture: ComponentFixture<GuestMatchViewComponent>;
   let billService: jasmine.SpyObj<BillService>;
+  let guestService: jasmine.SpyObj<GuestService>;
+  let liveUpdate: jasmine.SpyObj<LiveUpdateService>;
+  let stopListening: jasmine.Spy;
 
   const bill = (isConcluded: boolean): OnlineBill => ({
     userId: 'admin', totalCourts: 1, courtPrice: 100, totalShuttleUsed: 0, shuttlePrice: 80,
@@ -19,14 +23,18 @@ describe('GuestMatchViewComponent payment', () => {
     billService = jasmine.createSpyObj('BillService', ['getBill', 'getQrUrl', 'getEventOwnerId']);
     billService.getEventOwnerId.and.resolveTo('admin');
     billService.getQrUrl.and.resolveTo(null);
-    const guestService = jasmine.createSpyObj('GuestService', ['formatEventLabel', 'getMatchHistory', 'getPlayers']);
+    guestService = jasmine.createSpyObj('GuestService', ['formatEventLabel', 'getMatchHistory', 'getPlayers']);
     guestService.formatEventLabel.and.returnValue('2026-12-26');
     guestService.getMatchHistory.and.resolveTo([]);
     guestService.getPlayers.and.resolveTo([]);
+    stopListening = jasmine.createSpy('stopListening');
+    liveUpdate = jasmine.createSpyObj('LiveUpdateService', ['listen']);
+    liveUpdate.listen.and.returnValue(stopListening);
     TestBed.configureTestingModule({
       imports: [GuestMatchViewComponent],
       providers: [
         { provide: BillService, useValue: billService },
+        { provide: LiveUpdateService, useValue: liveUpdate },
         { provide: GuestService, useValue: guestService },
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ eventKey: 'root-event%3A2026-12-26' }) } } },
       ],
@@ -37,10 +45,78 @@ describe('GuestMatchViewComponent payment', () => {
 
   async function show() {
     fixture = TestBed.createComponent(GuestMatchViewComponent);
+    await settle();
+  }
+
+  async function settle() {
     fixture.detectChanges();
     await new Promise(resolve => setTimeout(resolve));
     fixture.detectChanges();
   }
+
+  const player = (name: string) => ({
+    name, totalRoundsPlayed: 0, actualTotalRoundsPlayed: 0, teamateHistory: [], roundsWon: 0,
+  });
+  const sendLiveUpdate = () => liveUpdate.listen.calls.mostRecent().args[1]();
+
+  it('loads matches and the bill again on a live update', async () => {
+    billService.getBill.and.resolveTo(bill(false));
+    await show();
+    expect(liveUpdate.listen.calls.mostRecent().args[0]).toBe('root-event:2026-12-26');
+    guestService.getPlayers.and.resolveTo([player('Cat')]);
+    billService.getBill.and.resolveTo(bill(true));
+    sendLiveUpdate();
+    await settle();
+    expect(text()).toContain('Cat');
+    expect(text()).toContain('You can pay now');
+  });
+
+  it('loads once more when updates arrive during a load', async () => {
+    billService.getBill.and.resolveTo(null);
+    await show();
+    guestService.getPlayers.calls.reset();
+    let finish!: (players: any[]) => void;
+    guestService.getPlayers.and.returnValues(
+      new Promise(resolve => (finish = resolve)), Promise.resolve([player('New')]));
+    sendLiveUpdate();
+    sendLiveUpdate();
+    sendLiveUpdate();
+    expect(guestService.getPlayers).toHaveBeenCalledTimes(1);
+    finish([player('Old')]);
+    await settle();
+    expect(guestService.getPlayers).toHaveBeenCalledTimes(2);
+    expect(text()).toContain('New');
+  });
+
+  it('keeps match data on screen when a later load fails', async () => {
+    billService.getBill.and.resolveTo(null);
+    guestService.getPlayers.and.resolveTo([player('Cat')]);
+    await show();
+    guestService.getPlayers.and.rejectWith(new Error('offline'));
+    sendLiveUpdate();
+    await settle();
+    expect(text()).toContain('Cat');
+    expect(text()).not.toContain('Failed to load match data');
+  });
+
+  it('recovers after the first load fails', async () => {
+    billService.getBill.and.resolveTo(null);
+    guestService.getPlayers.and.rejectWith(new Error('offline'));
+    await show();
+    expect(text()).toContain('Failed to load match data');
+    guestService.getPlayers.and.resolveTo([player('Cat')]);
+    sendLiveUpdate();
+    await settle();
+    expect(text()).toContain('Cat');
+    expect(text()).not.toContain('Failed to load match data');
+  });
+
+  it('stops listening when leaving the page', async () => {
+    billService.getBill.and.resolveTo(null);
+    await show();
+    fixture.destroy();
+    expect(stopListening).toHaveBeenCalledTimes(1);
+  });
 
   it('hides amounts and QR until the session is concluded', async () => {
     billService.getBill.and.resolveTo(bill(false));

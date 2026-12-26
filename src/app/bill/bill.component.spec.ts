@@ -4,6 +4,7 @@ import { BillComponent } from './bill.component';
 import * as defaults from './constant';
 import { AuthService } from '../auth/auth.service';
 import { BillService } from './bill.service';
+import { LiveUpdateService } from '../events/live-update.service';
 import { Player } from '../players/player';
 
 const KEY = 'bill-settings';
@@ -12,6 +13,7 @@ describe('BillComponent', () => {
   let component: BillComponent;
   let fixture: ComponentFixture<BillComponent>;
   let billService: jasmine.SpyObj<BillService>;
+  let liveUpdate: jasmine.SpyObj<LiveUpdateService>;
 
   function create() {
     fixture = TestBed.createComponent(BillComponent);
@@ -28,11 +30,14 @@ describe('BillComponent', () => {
     billService = jasmine.createSpyObj('BillService', ['saveBill', 'getBill']);
     billService.saveBill.and.resolveTo();
     billService.getBill.and.resolveTo(null);
+    liveUpdate = jasmine.createSpyObj('LiveUpdateService', ['notifyGuests']);
+    liveUpdate.notifyGuests.and.resolveTo();
     await TestBed.configureTestingModule({
       imports: [BillComponent],
       providers: [
         { provide: AuthService, useValue: {} },
         { provide: BillService, useValue: billService },
+        { provide: LiveUpdateService, useValue: liveUpdate },
       ],
     })
     .compileComponents();
@@ -75,6 +80,7 @@ describe('BillComponent', () => {
       const [, bill, concluded] = billService.saveBill.calls.mostRecent().args;
       expect(bill.courtPrice).toBe(300);
       expect(concluded).toBeUndefined();
+      expect(liveUpdate.notifyGuests).not.toHaveBeenCalled();
     });
 
     it('saves when a game count changes, but not for an identical new array', () => {
@@ -113,9 +119,11 @@ describe('BillComponent', () => {
       await component.toggleConcluded();
       expect(billService.saveBill.calls.mostRecent().args[2]).toBeTrue();
       expect(component.isConcluded()).toBeTrue();
+      expect(liveUpdate.notifyGuests).toHaveBeenCalledTimes(1);
       await component.toggleConcluded();
       expect(billService.saveBill.calls.mostRecent().args[2]).toBeFalse();
       expect(component.isConcluded()).toBeFalse();
+      expect(liveUpdate.notifyGuests).toHaveBeenCalledTimes(2);
     });
 
     it('keeps the old status and shows an error when concluding fails', async () => {
@@ -125,6 +133,7 @@ describe('BillComponent', () => {
       await component.toggleConcluded();
       expect(component.isConcluded()).toBeFalse();
       expect(component.syncError()).not.toBe('');
+      expect(liveUpdate.notifyGuests).not.toHaveBeenCalled();
     });
   });
 

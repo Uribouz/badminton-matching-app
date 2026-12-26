@@ -9,6 +9,8 @@ import { EventService } from '../events/event.service';
   providedIn: 'root'
 })
 export class MatchService {
+  private pendingSyncs: Promise<unknown> = Promise.resolve();
+
   constructor(private authService: AuthService, private eventService: EventService) {}
 
   saveMatchList(matchList: Match[]) {
@@ -39,7 +41,7 @@ export class MatchService {
     }
     match = structuredClone(match)
     matchHistory.push(match)
-    this.syncMatchToSupabase(match);
+    this.trackSync(this.syncMatchToSupabase(match));
     localStorage.setItem('match-history', JSON.stringify(matchHistory))
     return matchHistory
   }
@@ -55,7 +57,7 @@ export class MatchService {
     mapMatchHistory.set(key(match), match)
     matchHistory = [...mapMatchHistory.values()];
     localStorage.setItem('match-history', JSON.stringify(matchHistory))
-    this.syncMatchToSupabase(match);
+    this.trackSync(this.syncMatchToSupabase(match));
     return matchHistory
   }
   loadMatchHistory():Match[]{
@@ -82,6 +84,16 @@ export class MatchService {
   }
   clearMatchHistory() {
     localStorage.removeItem('match-history')
+  }
+
+  // Resolves once no match save is in flight, whether it worked or not.
+  whenIdle(): Promise<unknown> {
+    return this.pendingSyncs;
+  }
+
+  private trackSync(sync: Promise<void>) {
+    const settled = sync.catch(e => console.error('Error syncing to Supabase:', e));
+    this.pendingSyncs = Promise.all([this.pendingSyncs, settled]);
   }
 
   async syncMatchToSupabase(match: Match) {

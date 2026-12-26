@@ -5,6 +5,7 @@ import { CommonModule } from '@angular/common';
 import { SettingService } from '../settings/setting.service';
 import { BillService, BillInput } from './bill.service';
 import { BillAmounts, PlayerGames, amountToPay, billTotal, courtTotal, shuttleTotal, totalGames } from './bill-calc';
+import { LiveUpdateService } from '../events/live-update.service';
 import { Constants } from '../shared/constants';
 import html2canvas from 'html2canvas';
 
@@ -22,6 +23,7 @@ export class BillComponent implements DoCheck, OnDestroy {
   players = input<Player[]>([]);
   private readonly settingService = inject(SettingService);
   private readonly billService = inject(BillService);
+  private readonly liveUpdateService = inject(LiveUpdateService);
   private readonly cachedSettings = this.settingService.loadBillSettings();
   totalCourts = signal<number>(this.cachedSettings.totalCourts);
   courtPrice = signal<number>(this.cachedSettings.courtPrice);
@@ -125,7 +127,11 @@ export class BillComponent implements DoCheck, OnDestroy {
   async toggleConcluded() {
     const next = !this.isConcluded();
     this.savingStatus.set(true);
-    if (await this.syncNow(next)) this.isConcluded.set(next);
+    const eventKey = Constants.todayEventKey();
+    if (await this.syncNow(next)) {
+      this.isConcluded.set(next);
+      this.liveUpdateService.notifyGuests(eventKey); // not awaited: the bill is already saved
+    }
     this.savingStatus.set(false);
   }
 
