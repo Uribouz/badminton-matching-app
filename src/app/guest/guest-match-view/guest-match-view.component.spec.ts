@@ -1,15 +1,18 @@
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { GuestMatchViewComponent } from './guest-match-view.component';
 import { LiveUpdateService } from '../../events/live-update.service';
 import { GuestService } from '../guest.service';
 import { BillService, OnlineBill } from '../../bill/bill.service';
+import { ShareService } from '../../shared/share/share.service';
 
 describe('GuestMatchViewComponent', () => {
   let fixture: ComponentFixture<GuestMatchViewComponent>;
   let billService: jasmine.SpyObj<BillService>;
   let guestService: jasmine.SpyObj<GuestService>;
   let liveUpdate: jasmine.SpyObj<LiveUpdateService>;
+  let shareService: jasmine.SpyObj<ShareService>;
   let stopListening: jasmine.Spy;
 
   const bill = (isConcluded: boolean): OnlineBill => ({
@@ -30,11 +33,13 @@ describe('GuestMatchViewComponent', () => {
     stopListening = jasmine.createSpy('stopListening');
     liveUpdate = jasmine.createSpyObj('LiveUpdateService', ['listen']);
     liveUpdate.listen.and.returnValue(stopListening);
+    shareService = jasmine.createSpyObj('ShareService', ['sharePayment', 'shareCourts'], { preparingPayment: signal(false) });
     TestBed.configureTestingModule({
       imports: [GuestMatchViewComponent],
       providers: [
         { provide: BillService, useValue: billService },
         { provide: LiveUpdateService, useValue: liveUpdate },
+        { provide: ShareService, useValue: shareService },
         { provide: GuestService, useValue: guestService },
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ eventKey: 'root-event%3A2026-12-26' }) } } },
       ],
@@ -58,6 +63,42 @@ describe('GuestMatchViewComponent', () => {
     name, totalRoundsPlayed: 0, actualTotalRoundsPlayed: 0, teamateHistory: [], roundsWon: 0,
   });
   const sendLiveUpdate = () => liveUpdate.listen.calls.mostRecent().args[1]();
+
+  const shareButton = (label: string) =>
+    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).find(b => b.textContent!.includes(label));
+
+  it('shares the payment only once concluded', async () => {
+    billService.getBill.and.resolveTo(bill(false));
+    await show();
+    expect(shareButton('Share Payment')).toBeUndefined();
+    billService.getBill.and.resolveTo(bill(true));
+    sendLiveUpdate();
+    await settle();
+    shareButton('Share Payment')!.click();
+    const [element, day, shared, players] = shareService.sharePayment.calls.mostRecent().args;
+    expect(element.textContent).toContain('75.00');
+    expect(element.textContent).toContain('2026-12-26');
+    expect(day).toBe('2026-12-26');
+    expect(shared).toEqual(bill(true));
+    expect(players).toEqual(bill(true).playerGames);
+  });
+
+  it('shares the courts being played, with this event', async () => {
+    billService.getBill.and.resolveTo(null);
+    const match = (courtNo: number, status: string, names: string[]) => ({
+      courtNo, status, matchTime: '2026-12-26T12:00:00Z', whoWon: '',
+      teamAPlayer1: names[0], teamAPlayer2: names[1], teamBPlayer1: names[2], teamBPlayer2: names[3],
+    });
+    guestService.getMatchHistory.and.resolveTo([
+      match(2, 'playing', ['e', '', 'f', '']), match(1, 'playing', ['a', 'b', 'c', 'd']), match(3, 'done', ['g', 'h', 'i', 'j']),
+    ]);
+    await show();
+    shareButton('Share Courts')!.click();
+    expect(shareService.shareCourts).toHaveBeenCalledOnceWith('root-event:2026-12-26', [
+      { courtNo: 1, teamA: ['a', 'b'], teamB: ['c', 'd'] },
+      { courtNo: 2, teamA: ['e'], teamB: ['f'] },
+    ]);
+  });
 
   it('loads matches and the bill again on a live update', async () => {
     billService.getBill.and.resolveTo(bill(false));

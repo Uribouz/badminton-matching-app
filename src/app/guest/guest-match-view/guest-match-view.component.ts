@@ -1,10 +1,12 @@
-import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { GuestService, GuestMatch, GuestPlayer } from '../guest.service';
 import { BillService, OnlineBill } from '../../bill/bill.service';
 import { LiveUpdateService } from '../../events/live-update.service';
 import { amountToPay, billTotal, courtTotal, shuttleTotal, totalGames } from '../../bill/bill-calc';
+import { ShareService } from '../../shared/share/share.service';
+import { ShareButtonComponent } from '../../shared/share/share-button.component';
 
 // Covers changes that send no live update, and live updates that got lost.
 const REFRESH_MS = 30_000;
@@ -37,11 +39,12 @@ enum COURT_STATUS {
 @Component({
   selector: 'app-guest-match-view',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, ShareButtonComponent],
   templateUrl: './guest-match-view.component.html',
   styleUrl: './guest-match-view.component.css',
 })
 export class GuestMatchViewComponent implements OnInit, OnDestroy {
+  @ViewChild('captureRef') captureRef?: ElementRef<HTMLElement>;
   eventKey = '';
   eventLabel = '';
   loading = true;
@@ -65,6 +68,7 @@ export class GuestMatchViewComponent implements OnInit, OnDestroy {
     private guestService: GuestService,
     private billService: BillService,
     private liveUpdateService: LiveUpdateService,
+    private shareService: ShareService,
   ) {}
 
   ngOnInit() {
@@ -168,6 +172,24 @@ export class GuestMatchViewComponent implements OnInit, OnDestroy {
       }
     }
     return Array.from(latest.values()).sort((a, b) => a.courtNo - b.courtNo);
+  }
+
+  get preparingPayment(): boolean {
+    return this.shareService.preparingPayment();
+  }
+
+  async sharePayment(bill: OnlineBill) {
+    if (!this.captureRef) return;
+    await this.shareService.sharePayment(this.captureRef.nativeElement, this.eventLabel, bill, bill.playerGames);
+  }
+
+  shareCourts() {
+    const courts = this.activeCourts.map(match => ({
+      courtNo: match.courtNo,
+      teamA: [match.teamAPlayer1, match.teamAPlayer2].filter(Boolean),
+      teamB: [match.teamBPlayer1, match.teamBPlayer2].filter(Boolean),
+    }));
+    return this.shareService.shareCourts(this.eventKey, courts);
   }
 
   getMatchTime(match: GuestMatch): string {

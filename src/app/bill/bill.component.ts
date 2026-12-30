@@ -7,14 +7,15 @@ import { BillService, BillInput } from './bill.service';
 import { BillAmounts, PlayerGames, amountToPay, billTotal, courtTotal, shuttleTotal, totalGames } from './bill-calc';
 import { LiveUpdateService } from '../events/live-update.service';
 import { Constants } from '../shared/constants';
-import html2canvas from 'html2canvas';
+import { ShareService } from '../shared/share/share.service';
+import { ShareButtonComponent } from '../shared/share/share-button.component';
 
 const SYNC_DELAY_MS = 800;
 
 @Component({
   selector: 'app-bill',
   standalone: true,
-  imports: [FormsModule, CommonModule],
+  imports: [FormsModule, CommonModule, ShareButtonComponent],
   templateUrl: './bill.component.html',
   styleUrl: './bill.component.css',
 })
@@ -24,6 +25,7 @@ export class BillComponent implements DoCheck, OnDestroy {
   private readonly settingService = inject(SettingService);
   private readonly billService = inject(BillService);
   private readonly liveUpdateService = inject(LiveUpdateService);
+  private readonly shareService = inject(ShareService);
   private readonly cachedSettings = this.settingService.loadBillSettings();
   totalCourts = signal<number>(this.cachedSettings.totalCourts);
   courtPrice = signal<number>(this.cachedSettings.courtPrice);
@@ -158,35 +160,9 @@ export class BillComponent implements DoCheck, OnDestroy {
     return amountToPay(this.totalPrice(), player.actualTotalRoundsPlayed, this.totalGamesPlayedFromAllPlayer());
   }
 
-  buildPaymentText(): string {
-    const lines = [
-      `💳 Payment Summary`,
-      `Court: ${this.courtPrice()} × ${this.totalCourts()} = ${this.totalCourtPrice()}`,
-      `Shuttle: ${this.shuttlePrice()} × ${this.totalShuttleUsed()} = ${this.totalShuttlePrice()}`,
-      `Total: ${this.totalPrice()}`,
-      ``,
-    ];
-    this.getPlayerList().forEach(p => {
-      lines.push(`${p.name} [G:${p.actualTotalRoundsPlayed}]: ${this.getWhatPlayerHaveToPay(p)}`);
-    });
-    return lines.join('\n');
-  }
+  readonly preparingPayment = this.shareService.preparingPayment;
 
-  async shareScreenshot() {
-    const text = this.buildPaymentText();
-    const el = this.captureRef.nativeElement;
-    const canvas = await html2canvas(el, { backgroundColor: '#ffffff', scale: 2 });
-    canvas.toBlob(async (blob) => {
-      if (!blob) return;
-      const file = new File([blob], 'payment.png', { type: 'image/png' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: 'Payment Summary', text });
-      } else if (navigator.share) {
-        await navigator.share({ title: 'Payment Summary', text });
-      } else {
-        await navigator.clipboard.writeText(text);
-        alert('Payment summary copied to clipboard!');
-      }
-    }, 'image/png');
+  sharePayment() {
+    return this.shareService.sharePayment(this.captureRef.nativeElement, this.todayLabel, this.amounts(), this.playerGames());
   }
 }

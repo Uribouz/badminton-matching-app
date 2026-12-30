@@ -14,21 +14,26 @@
     <ng-container *ngIf="concludedBill as b">
       <div class="pay-status" role="status"><b>Session concluded.</b><ng-container *ngIf="!qrOwnerMismatch"> You can pay now.</ng-container></div>
 
-      <table class="historyTable">
-        <tr><td>Court ({{ b.courtPrice }} × {{ b.totalCourts }})</td><td class="amount">{{ courtTotal(b) | number: '1.2-2' }}</td></tr>
-        <tr><td>Shuttle ({{ b.shuttlePrice }} × {{ b.totalShuttleUsed }})</td><td class="amount">{{ shuttleTotal(b) | number: '1.2-2' }}</td></tr>
-        <tr class="total-row"><td>Total</td><td class="amount">{{ billTotal(b) | number: '1.2-2' }}</td></tr>
-      </table>
+      <div #captureRef class="captureSection">
+        <h3 class="section-title">Payment {{ eventLabel }}</h3>
+        <table class="historyTable">
+          <tr><td>Court ({{ b.courtPrice }} × {{ b.totalCourts }})</td><td class="amount">{{ courtTotal(b) | number: '1.2-2' }}</td></tr>
+          <tr><td>Shuttle ({{ b.shuttlePrice }} × {{ b.totalShuttleUsed }})</td><td class="amount">{{ shuttleTotal(b) | number: '1.2-2' }}</td></tr>
+          <tr class="total-row"><td>Total</td><td class="amount">{{ billTotal(b) | number: '1.2-2' }}</td></tr>
+        </table>
 
-      <h3 class="section-title pay-each-title">How much to pay for each</h3>
-      <div *ngIf="b.playerGames.length === 0" class="empty-msg">No players yet.</div>
-      <table class="historyTable" *ngIf="b.playerGames.length > 0">
-        <tr *ngFor="let player of b.playerGames">
-          <td>{{ player.name }} [G:{{ player.games }}]</td>
-          <td class="amount">{{ amountFor(b, player.games) }}</td>
-        </tr>
-      </table>
+        <h3 class="section-title pay-each-title">How much to pay for each</h3>
+        <div *ngIf="b.playerGames.length === 0" class="empty-msg">No players yet.</div>
+        <table class="historyTable" *ngIf="b.playerGames.length > 0">
+          <tr *ngFor="let player of b.playerGames">
+            <td>{{ player.name }} [G:{{ player.games }}]</td>
+            <td class="amount">{{ amountFor(b, player.games) }}</td>
+          </tr>
+        </table>
+      </div>
       <p class="updated">Last updated {{ b.updatedAt | date: 'd MMM, HH:mm' }}</p>
+
+      <button app-share-button [disabled]="preparingPayment" (click)="sharePayment(b)">Share Payment</button>
 
       <div class="qr-card">
         <p *ngIf="qrOwnerMismatch" class="payment-error" role="alert">QR hidden: it does not belong to the owner of this event. Please check with the organizer before paying.</p>
@@ -65,6 +70,7 @@
           </div>
         </div>
       </div>
+      <button app-share-button (click)="shareCourts()">Share Courts</button>
     </div>
 
     <!-- Partner History -->

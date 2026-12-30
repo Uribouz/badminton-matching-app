@@ -10,6 +10,7 @@ import { BillComponent } from '../../bill/bill.component';
 import { SettingService } from '../../settings/setting.service';
 import { LiveUpdateService } from '../../events/live-update.service';
 import { Constants } from '../../shared/constants';
+import { ShareService } from '../../shared/share/share.service';
 
 enum COURT_STATUS {
   AVAILABLE = 'available',
@@ -75,7 +76,7 @@ export class MatchListComponent {
   nemesisTeamate: {player1:string, player2: string}[] = [];
   courtFormat: CourtFormat = 'double';
 
-  constructor(private playerService: PlayerService, private matchService: MatchService, private settingService: SettingService, private liveUpdateService: LiveUpdateService) {
+  constructor(private playerService: PlayerService, private matchService: MatchService, private settingService: SettingService, private liveUpdateService: LiveUpdateService, private shareService: ShareService) {
     this.playersMap = this.playerService.loadPlayerList();
     this.log('playersMap: ', this.playersMap);
     this.matchHistory = this.matchService.loadMatchHistory();
@@ -303,20 +304,14 @@ export class MatchListComponent {
 
   // Others =================================
   shareGuestUrl() {
-    const eventKey = Constants.todayEventKey();
-    const url = `${window.location.origin}/guest/event/${encodeURIComponent(eventKey)}/matches`;
-    const courtLines = this.matchList
+    const courts = this.matchList
       .filter((match) => match.teamA.player1.name && match.teamB.player1.name)
-      .map((match) =>
-        `Court ${match.courtNo}: ${teamPlayerNames(match.teamA).join(' & ')} vs ${teamPlayerNames(match.teamB).join(' & ')}`
-      );
-    const title = courtLines.length ? `🏸 ${courtLines.join(' | ')}` : '🏸 Badminton Match';
-    const text = courtLines.length ? courtLines.join('\n') : 'Badminton Match';
-    if (navigator.share) {
-      navigator.share({ title, text, url });
-    } else {
-      navigator.clipboard.writeText(`${text}\n${url}`).then(() => alert('Link copied!'));
-    }
+      .map((match) => ({
+        courtNo: match.courtNo,
+        teamA: teamPlayerNames(match.teamA),
+        teamB: teamPlayerNames(match.teamB),
+      }));
+    return this.shareService.shareCourts(Constants.todayEventKey(), courts);
   }
 
   downloadLog() {
